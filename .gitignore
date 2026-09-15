@@ -1,0 +1,8 @@
+build/
+__pycache__/
+*.pyc
+.cache/
+reports/*
+!reports/.gitkeep
+core
+core.*

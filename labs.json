@@ -1,0 +1,440 @@
+[
+  {
+    "id": "01",
+    "slug": "publication",
+    "title": "一次性发布与读取",
+    "prerequisites": [],
+    "minutes": 90,
+    "contract": "SPSC，一次 publish；try_read 在发布前返回 nullopt，发布后返回完整 Payload 副本。对象不可重置或重复发布；构造/析构不并发。payload 不可在发布后修改。禁止用 mutex 代替原子发布。",
+    "suite": "publication",
+    "hints": [
+      "先画出普通 payload 与 ready 标志的访问顺序。",
+      "读者只能在观察到发布标志之后接触 payload。",
+      "为 ready 的发布与读取配对 release/acquire；不要把 payload 再次写入。"
+    ],
+    "extension": "解释为什么重复发布必须增加握手或代次协议；不要直接循环复用此接口。",
+    "path": "labs/d01_publication"
+  },
+  {
+    "id": "02",
+    "slug": "cas_counter",
+    "title": "CAS 计数器与原子最大值",
+    "prerequisites": [
+      "01"
+    ],
+    "minutes": 90,
+    "contract": "MPMC。Counter 初始值 0，add(delta) 返回更新前的值，delta >= 0，测试总和不超过 int64_t。AtomicMax 初始值 INT64_MIN，update(value) 单调取最大。核心要求使用 compare_exchange 循环，不能用锁或 fetch_add 替代练习。",
+    "suite": "counter",
+    "hints": [
+      "CAS 失败会怎样更新 expected？",
+      "只做数值统计，不承担发布其他对象的责任。",
+      "从 expected 推导 desired，失败后重新计算；解释为何 relaxed 足够。"
+    ],
+    "extension": "增加 AtomicMin，并与 fetch_add 基线比较；不以跑分更高作为通过条件。",
+    "path": "labs/d02_cas_counter"
+  },
+  {
+    "id": "03",
+    "slug": "striped_counter",
+    "title": "分片计数与 false sharing",
+    "prerequisites": [
+      "02"
+    ],
+    "minutes": 90,
+    "contract": "固定 4 个槽，slot_id 为 0..3；每个槽只由一个固定线程 add，sum 可被并发读取，只要求无竞争且不超过最终总和，线程 join 后必须精确。增量非负且总和不溢出；非法槽抛 out_of_range。用分片原子字段实现。",
+    "suite": "striped",
+    "hints": [
+      "为每个线程分配独立槽；sum 是否是线性化快照？",
+      "即使单写槽，sum 并发读取也需要原子访问。",
+      "正确性完成后再比较相邻槽与 alignas(64)；64 只是本实验假设。"
+    ],
+    "extension": "在自己的实现中分别测相邻槽与 padding 布局，保留两份报告；解释 padding 为何可能无收益。",
+    "path": "labs/d03_striped_counter"
+  },
+  {
+    "id": "04",
+    "slug": "ttas_lock",
+    "title": "TTAS 自旋锁",
+    "prerequisites": [
+      "02"
+    ],
+    "minutes": 90,
+    "contract": "MPMC，不可重入；只有持锁线程 unlock，析构前无人等待。实现 BasicLockable 的 lock/unlock。先只读轮询，再竞争交换；禁止 std::mutex。",
+    "suite": "lock",
+    "hints": [
+      "先实现互斥语义，再减少失败 RMW。",
+      "轮询失败时只读原子状态，获取时才交换。",
+      "成功获取 acquire，释放 release；不要使用 volatile 代替原子。"
+    ],
+    "extension": "比较 std::mutex 的相同临界区基准；分析长临界区与线程超额订阅时的表现。",
+    "path": "labs/d04_ttas_lock"
+  },
+  {
+    "id": "05",
+    "slug": "ticket_lock",
+    "title": "Ticket 公平锁",
+    "prerequisites": [
+      "04"
+    ],
+    "minutes": 90,
+    "contract": "MPMC，不可重入；只有持锁线程 unlock，析构前无人等待。实现 BasicLockable 的 lock/unlock。使用取号与服务号；不要求 try_lock。取号顺序公平不等于 OS 调度时间公平。测试期间 uint64_t 不回绕；禁止 std::mutex。",
+    "suite": "lock",
+    "hints": [
+      "分别表示下一个号码与当前服务号码。",
+      "只有服务号码等于自己号码才进入。",
+      "取号只分配顺序；进入与离开的服务号操作承担发布同步。"
+    ],
+    "extension": "比较 std::mutex 的相同临界区基准；分析长临界区与线程超额订阅时的表现。",
+    "path": "labs/d05_ticket_lock"
+  },
+  {
+    "id": "06",
+    "slug": "blocking_mutex",
+    "title": "条件变量互斥锁与等待协议",
+    "prerequisites": [
+      "04"
+    ],
+    "minutes": 90,
+    "contract": "MPMC，不可重入；只有持锁线程 unlock，析构前无人等待。实现 BasicLockable 的 lock/unlock。用 mutex + condition_variable 管理 held 谓词；允许阻塞。先掌握防丢唤醒，C++20 atomic_wait 自适应锁作为扩展。",
+    "suite": "lock",
+    "hints": [
+      "等待的是谓词，不是通知本身。",
+      "检查 held 与进入 wait 必须受同一内部锁保护。",
+      "wait 使用谓词版本；unlock 改状态后通知。"
+    ],
+    "extension": "比较 std::mutex 的相同临界区基准；分析长临界区与线程超额订阅时的表现。",
+    "path": "labs/d06_blocking_mutex"
+  },
+  {
+    "id": "07",
+    "slug": "semaphore",
+    "title": "计数信号量",
+    "prerequisites": [
+      "06"
+    ],
+    "minutes": 90,
+    "contract": "MPMC，构造初始 permits >= 0，否则 invalid_argument；acquire 消耗一个许可，不足则阻塞；release 增加一个并唤醒；try_acquire 不足时返回 false。使用 mutex/CV 手写，不直接包装系统 semaphore。测试不触及 int 溢出。",
+    "suite": "semaphore",
+    "hints": [
+      "许可需要保存在状态中，不能只 notify。",
+      "所有许可变化受同一把锁保护。",
+      "尝试获取是检查与减一的一个不可分割操作。"
+    ],
+    "extension": "实现 wait-group；区分可复用计数与一次性完成事件。",
+    "path": "labs/d07_semaphore"
+  },
+  {
+    "id": "08",
+    "slug": "barrier",
+    "title": "可复用 Barrier",
+    "prerequisites": [
+      "06"
+    ],
+    "minutes": 120,
+    "contract": "固定 parties 个线程，每轮每线程恰好 arrive_and_wait 一次。构造 parties > 0，否则 invalid_argument；最后一个到达者推进代次并唤醒其他线程。所有轮前写入对同轮返回者可见。不支持动态注销、取消和超时。",
+    "suite": "barrier",
+    "hints": [
+      "只用到达计数会混淆相邻两轮。",
+      "每个等待者保存自己进入时的 generation。",
+      "最后一个线程清零到达数、推进 generation、notify_all；其他线程等待代次变化。"
+    ],
+    "extension": "与 C++20 std::barrier 对比；解释为什么参与者提前退出会永久阻塞。",
+    "path": "labs/d08_barrier"
+  },
+  {
+    "id": "09",
+    "slug": "versioned_snapshot",
+    "title": "C++ 合法的版本快照",
+    "prerequisites": [
+      "01",
+      "08"
+    ],
+    "minutes": 120,
+    "contract": "MRSW，store(x) 原子发布逻辑对 {x,-x}，初始 {0,0}。load 返回一致的两个字段副本。x 在 [-1000000,1000000]。要求版本号 + 两个原子 payload 字段，先全部 seq_cst；不能通过重试普通字段的数据竞争来实现。",
+    "suite": "snapshot",
+    "hints": [
+      "重读版本无法撤销已发生的 C++ 数据竞争。",
+      "payload 的每个并发访问字段也必须是 atomic。",
+      "先用全 seq_cst 证明：两次读到同一偶数版本之间没有写者修改。"
+    ],
+    "extension": "画出双缓冲被慢读者持有时写者绕回覆盖的反例；再考虑受保护的不可变快照。",
+    "path": "labs/d09_versioned_snapshot"
+  },
+  {
+    "id": "10",
+    "slug": "spsc_ring",
+    "title": "有界 SPSC 环形队列",
+    "prerequisites": [
+      "01"
+    ],
+    "minutes": 150,
+    "contract": "SPSC。容量为任意正整数，包含 1；FIFO，满时 push 返回 false，空时 pop 返回 nullopt。全部 capacity 槽可用；不允许用锁。 构造/析构不与操作并发，容量 0 非法。payload 固定为 int，失败不得修改队列。",
+    "suite": "queue",
+    "hints": [
+      "先在纸上追踪容量边界、槽索引和逻辑位置。",
+      "SPSC 由两端各自维护位置；MPMC 还需要每个 cell 的代次。",
+      "发布 payload 与通知槽可读使用 release/acquire；消费后复用槽也要建立反向同步。"
+    ],
+    "extension": "记录满/空或暂时失败次数；解释计数器回绕假设，增加小位宽模型；MPMC 另加暂停生产者实验。",
+    "path": "labs/d10_spsc_ring"
+  },
+  {
+    "id": "11",
+    "slug": "blocking_channel",
+    "title": "有界 Channel 与关闭语义",
+    "prerequisites": [
+      "06",
+      "10"
+    ],
+    "minutes": 120,
+    "contract": "MPMC，有界 FIFO，capacity > 0 否则 invalid_argument。send 满时等待，成功返回 true，关闭后 false；receive 空时等待，关闭后仍排空已有数据，排空后 nullopt。close 幂等并唤醒两端。析构前 join 所有线程。",
+    "suite": "channel",
+    "hints": [
+      "先定义关闭后缓存中已有消息的处理。",
+      "not_empty 与 not_full 都把 closed 纳入等待谓词。",
+      "close 在锁内更新状态，再通知两类等待者；不要在持锁状态忙等。"
+    ],
+    "extension": "增加取消与 send_for，但先明确关闭、取消、超时同时发生时的优先级。",
+    "path": "labs/d11_blocking_channel"
+  },
+  {
+    "id": "12",
+    "slug": "mpmc_ring",
+    "title": "有界 MPMC sequence-cell 队列",
+    "prerequisites": [
+      "10"
+    ],
+    "minutes": 150,
+    "contract": "MPMC。容量必须是 >=2 的 2 次幂；非法容量抛 invalid_argument。有竞争时 try 操作允许暂时失败；单线程时不能伪失败。成功元素恰好消费一次；保持单生产者入队次序。禁止 mutex；不要求形式化 lock-free，也不把暂时失败解释为整个队列线性化为空。 构造/析构不与操作并发，容量 0 非法。payload 固定为 int，失败不得修改队列。",
+    "suite": "queue",
+    "hints": [
+      "先在纸上追踪容量边界、槽索引和逻辑位置。",
+      "SPSC 由两端各自维护位置；MPMC 还需要每个 cell 的代次。",
+      "发布 payload 与通知槽可读使用 release/acquire；消费后复用槽也要建立反向同步。"
+    ],
+    "extension": "记录满/空或暂时失败次数；解释计数器回绕假设，增加小位宽模型；MPMC 另加暂停生产者实验。",
+    "path": "labs/d12_mpmc_ring"
+  },
+  {
+    "id": "13",
+    "slug": "sharded_map",
+    "title": "分片 Mutex 哈希表基线",
+    "prerequisites": [
+      "06"
+    ],
+    "minutes": 120,
+    "contract": "MPMC，int key/value。shards > 0，否则 invalid_argument；put 插入或覆盖；erase 返回是否存在；find 返回副本。使用每分片一把 mutex + unordered_map；支持所有 int key。禁止返回内部引用。",
+    "suite": "map",
+    "hints": [
+      "每个 key 始终落在同一分片。",
+      "分片内查找、复制和修改都在锁内完成。",
+      "不增加全局 size 锁，先交付最小正确接口。"
+    ],
+    "extension": "改变热点比例和分片数，比较单锁与 shared_mutex；不要直接称分片 map 为无锁。",
+    "path": "labs/d13_sharded_map"
+  },
+  {
+    "id": "14",
+    "slug": "bump_arena",
+    "title": "对齐 Bump Arena",
+    "prerequisites": [
+      "01"
+    ],
+    "minutes": 90,
+    "contract": "单线程、容量固定字节数。allocate(bytes, alignment) 返回对齐且不重叠区域；不足返回 nullptr 且游标不改变。bytes=0 或 alignment 不是 1..64 的 2 次幂抛 invalid_argument。reset 统一失效旧区域。只分配原始存储，不调用对象构造/析构。",
+    "suite": "arena",
+    "hints": [
+      "区分实际地址对齐与仅对齐偏移。",
+      "先计算 padding，再用减法检查剩余空间，防止加法溢出。",
+      "失败时不提交新游标；reset 不会自动析构 placement-new 的对象。"
+    ],
+    "extension": "扩展 RAII 对象析构登记；测分配次数与高水位。",
+    "path": "labs/d14_bump_arena"
+  },
+  {
+    "id": "15",
+    "slug": "object_pool",
+    "title": "固定容量 Int 对象池",
+    "prerequisites": [
+      "14"
+    ],
+    "minutes": 120,
+    "contract": "单线程，固定 capacity 个 int，capacity=0 合法。create(value) 返回池拥有的 int*，耗尽返回 nullptr；destroy 接受尚未释放的本池指针或 nullptr，nullptr 为 no-op。其他无效指针属前置条件违例。释放后可复用；不得每次 create 都 new。",
+    "suite": "pool",
+    "hints": [
+      "画出空闲索引链，与对象存储分开。",
+      "分配移除一个空闲槽，释放把它归还。",
+      "先做单线程池；跨线程释放和 ABA 不属于此日默认目标。"
+    ],
+    "extension": "模板化为任意 T，加入抛异常构造与析构计数测试后再升级。",
+    "path": "labs/d15_object_pool"
+  },
+  {
+    "id": "16",
+    "slug": "treiber_stack",
+    "title": "Treiber 栈：推迟回收",
+    "prerequisites": [
+      "02",
+      "15"
+    ],
+    "minutes": 150,
+    "contract": "MPMC intrusive 栈。Node 的 value 与 next 由调用者提供，push 每个节点恰好一次；节点直到所有线程 join 后才销毁或复用。pop 返回节点但不能清空/修改其 next。本题只证明链表操作，禁止运行时回收或重新 push 已弹出的节点；不能用 mutex。",
+    "suite": "stack",
+    "hints": [
+      "CAS 失败后必须重读头部并重新连 next。",
+      "当前返回给调用者的节点仍可能被另一个 pop 的 CAS 失败路径观察。",
+      "保持所有已发布节点存活且不复用，可隔离回收问题；这不是可无限运行的完整栈。"
+    ],
+    "extension": "先完成独立 Hazard Pointer domain，再允许复用；不要把 tagged pointer 当作解决 UAF 的万能办法。",
+    "path": "labs/d16_treiber_stack"
+  },
+  {
+    "id": "17",
+    "slug": "epoch_domain",
+    "title": "固定读者 Epoch 回收域",
+    "prerequisites": [
+      "09",
+      "16"
+    ],
+    "minutes": 180,
+    "contract": "固定 reader_count > 0，否则 invalid_argument。每个 reader_id 由唯一线程拥有，不嵌套 enter/leave，id 超界抛 out_of_range。仅单写者 retire/collect/pending；enter 宣布并校验 epoch，leave 撤销。retire(callback) 在发布新对象之后调用并推进 epoch；callback 不抛异常、不重入、恰好执行一次。collect 回收 retire_epoch 严格小于所有活跃 epoch 的对象，返回本次个数；无活跃读者时全回收。析构前所有读者退出，析构清理剩余 callback。 核心练习假设 uint64_t epoch 不回绕且退休记录分配成功；相关恢复策略作为进阶验证。",
+    "suite": "epoch",
+    "hints": [
+      "先写一张读者宣布、指针读取、发布、推进与扫描的时序表。",
+      "INACTIVE 与合法 epoch 必须不同；相等 epoch 不能回收。",
+      "教学版元数据全部 seq_cst，进入后复查全局 epoch；不能只改几个 memory_order 就声称优化完成。"
+    ],
+    "extension": "增加不可复制 ReadGuard，异常退出测试、动态槽注册与泄漏检测；拆成第二天完成，不强求 60 分钟。",
+    "path": "labs/d17_epoch_domain"
+  },
+  {
+    "id": "18",
+    "slug": "mrsw_rcu_map",
+    "title": "COW MRSW Epoch-RCU 哈希表",
+    "prerequisites": [
+      "13",
+      "17"
+    ],
+    "minutes": 240,
+    "contract": "MRSW，单写者 put/erase/collect/pending；固定 bucket_count 为正的 2 次幂，reader_count > 0，非法构造抛 invalid_argument。find(reader_id,key) 返回副本；with_value 在读临界区内调用 callback(const int&)，不存在不调用并返回 false，callback 可抛异常但不能保留引用/嵌套读。固定 reader_id 独占；无 mutex 的读路径。旧 bucket 快照退出全部旧读者后才释放。析构前读者和写者全部结束。必须按 D17 协议或复用自己的 D17 实现，默认全部相关原子使用 seq_cst，优化需独立证明。",
+    "suite": "rcu_map",
+    "hints": [
+      "首先在单桶场景实现复制、修改、发布三步，保持旧快照不可变。",
+      "读保护先于指针读取；callback 抛异常也必须撤销保护。",
+      "发布后登记退休再 collect；用暂停旧读者和 collect 阈值为 1 的测试观察生命周期。"
+    ],
+    "extension": "增加模板 Value 抛复制异常、动态注册、在线扩容；每项单独开 Lab，完成前不宣称支持。",
+    "path": "labs/d18_mrsw_rcu_map"
+  },
+  {
+    "id": "19",
+    "slug": "thread_pool",
+    "title": "固定线程池与 Drain Shutdown",
+    "prerequisites": [
+      "11"
+    ],
+    "minutes": 180,
+    "contract": "MPMC submit(function<int()>)->future<int>；worker_count > 0，否则 invalid_argument。shutdown 由外部唯一管理线程调用，幂等；关闭与提交竞争时已接受任务必须完成，新任务抛 runtime_error。任务异常传给 future。析构等同 shutdown。不支持 worker 调用 shutdown、任务等待池内子任务、取消或有界容量。允许 packaged_task/promise，不能 std::async 代替线程池。",
+    "suite": "executor",
+    "hints": [
+      "把 accepting、队列为空和 worker 退出的条件写清楚。",
+      "任务在队列锁外执行。",
+      "packaged_task 保存异常；关闭后继续消费队列，直到关闭且空。"
+    ],
+    "extension": "添加 stop_token 取消；工作窃取作为 3 天以上独立项目。",
+    "path": "labs/d19_thread_pool"
+  },
+  {
+    "id": "20",
+    "slug": "shared_result",
+    "title": "一次性 Future 共享状态",
+    "prerequisites": [
+      "06",
+      "19"
+    ],
+    "minutes": 120,
+    "contract": "单次成功完成，多个 get 读者。set_value 或 set_exception 可竞争，只有第一个成功，其余抛 logic_error；get 阻塞至完成，可重复读取值或重复抛保存的异常。exception_ptr 必须非空，否则 invalid_argument 且不完成。不直接包装 promise/future 实现。销毁前等待者全部退出。",
+    "suite": "result",
+    "hints": [
+      "完成标志与值/异常由同一互斥锁保护。",
+      "notify_all 让所有读者看到同一次完成。",
+      "重复完成检查、写入结果和状态变更必须在同一临界区。"
+    ],
+    "extension": "设计 broken_promise 与取消状态，但不要通过析构与等待者并发造成对象生命周期问题。",
+    "path": "labs/d20_shared_result"
+  },
+  {
+    "id": "21",
+    "slug": "timer_heap",
+    "title": "可取消定时器最小堆",
+    "prerequisites": [
+      "14"
+    ],
+    "minutes": 120,
+    "contract": "单线程、手动逻辑时间，无 sleep 和后台线程。add(id,deadline) 插入或替换；cancel 返回是否仍有此 id；pop_due(now) 移除所有 deadline<=now，按 (deadline,id) 升序返回 id。id/deadline/now 为 uint64_t；时间单位为调用者约定的毫秒。",
+    "suite": "timer",
+    "hints": [
+      "固定时钟输入让边界测试可重放。",
+      "替换 id 后旧堆项应如何识别失效？",
+      "可选懒删除 + generation；如果用 map 扫描先标记性能限制。"
+    ],
+    "extension": "实现 timing wheel 前先定义时间分辨率、远期定时器与回绕策略。",
+    "path": "labs/d21_timer_heap"
+  },
+  {
+    "id": "22",
+    "slug": "async_logger",
+    "title": "异步日志与可观测关闭",
+    "prerequisites": [
+      "11",
+      "19"
+    ],
+    "minutes": 180,
+    "contract": "MPSC，单后台线程调用 sink(int)。log 等待有界队列空间，接受 true，关闭 false。sink 不抛异常、不重入。close 由外部唯一管理者调用，幂等，排空并 join；析构等同 close。保持每个生产者的消息顺序、每个接受消息恰好输出一次。构造 capacity>0，否则 invalid_argument。",
+    "suite": "logger",
+    "hints": [
+      "先确定满时阻塞策略，避免测试误把丢日志当成功。",
+      "只有后台线程执行 sink，调用时不持有队列锁。",
+      "close 唤醒生产者和消费者；join 后读取最终 sink 结果。"
+    ],
+    "extension": "扩展每生产者 SPSC、丢弃计数、批量写盘；测量关闭耗时与积压。",
+    "path": "labs/d22_async_logger"
+  },
+  {
+    "id": "23",
+    "slug": "binary_decoder",
+    "title": "无越界二进制行情 Decoder",
+    "prerequisites": [
+      "14"
+    ],
+    "minutes": 90,
+    "contract": "单线程纯函数。自定义教学报文严格 12 字节：offset0 为 0xA1，offset1 为版本1，offset2..3 为大端 uint16 长度12，offset4..7 为大端 uint32 sequence，offset8..11 为大端 uint32 price_ticks。长度不等12、空指针、魔数/版本/长度错误都返回 nullopt；不接受尾随字节，不假设输入对齐。不是实际交易所协议。",
+    "suite": "decoder",
+    "hints": [
+      "先检查总长度，再访问任何字段。",
+      "不要把 uint8_t* 强转为未对齐 uint32_t*。",
+      "移位前转 uint32_t，逐字节按网络序拼装；不进行浮点价格换算。"
+    ],
+    "extension": "增加流式拆包/粘包和 sequence gap detector；不要默认合法输入。",
+    "path": "labs/d23_binary_decoder"
+  },
+  {
+    "id": "24",
+    "slug": "l2_order_book",
+    "title": "单所有者 L2 订单簿",
+    "prerequisites": [
+      "13",
+      "23"
+    ],
+    "minutes": 150,
+    "contract": "单线程 owner 更新聚合价格档。set_level(is_bid, price_ticks, quantity) 为绝对数量覆盖，不是增量；quantity=0 删除。price_ticks>0，否则 invalid_argument，quantity 为 uint64_t。best_bid 为最高买价，best_ask 为最低卖价；空侧 nullopt。允许交叉盘口，不做撮合、成交或自动删除另一侧。",
+    "suite": "book",
+    "hints": [
+      "买卖两侧的排序方向相反。",
+      "覆盖、增量和成交是三种不同操作，本题只有覆盖。",
+      "用两个有序 map 建立正确性基线，随后再讨论数组/稀疏价格梯。"
+    ],
+    "extension": "独立实现增量/快照合并、L3 order id 与时间优先；先定义协议和恢复状态机。",
+    "path": "labs/d24_l2_order_book"
+  }
+]

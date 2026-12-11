@@ -3,6 +3,7 @@
  * @brief D03 分片计数与 false sharing：手写实现区。
  */
 #pragma once
+#include <stdexcept>
 #include "lab_headers.hpp"
 
 namespace daily {
@@ -14,18 +15,24 @@ class StripedCounter {
      * @param delta 非负增量
      */
     void add(std::size_t slot_id, std::uint64_t delta) {
-        (void)slot_id;
-        (void)delta;
-        lab::todo();
+        if (slot_id > 3) throw std::out_of_range("slot_id must be in [0, 3]");
+        slots_[slot_id].value.fetch_add(delta, std::memory_order_release);
     }
     /** @brief 逐槽统计，不承诺一致瞬间快照
      * @return 所有槽当前读数之和
      */
     std::uint64_t sum() const {
-        lab::todo();
+        return slots_[0].value.load(std::memory_order_acquire) +
+               slots_[1].value.load(std::memory_order_acquire) +
+               slots_[2].value.load(std::memory_order_acquire) +
+               slots_[3].value.load(std::memory_order_acquire);
     }
 
    private:
-    // TODO: 添加状态，说明每个共享字段的所有权。
+   struct alignas(64) PaddedAtomic {
+        std::atomic<std::uint64_t> value{};
+        char padding[64 - sizeof(std::atomic<std::uint64_t>)];  ///< 填充，避免 false sharing
+    };
+    std::array<PaddedAtomic, 4> slots_{};  ///< 分片槽
 };
 }  // namespace daily

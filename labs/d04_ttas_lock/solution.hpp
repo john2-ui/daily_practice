@@ -3,6 +3,8 @@
  * @brief D04 TTAS 自旋锁：手写实现区。
  */
 #pragma once
+#include <atomic>
+#include <thread>
 #include "lab_headers.hpp"
 
 namespace daily {
@@ -12,15 +14,25 @@ class Lock {
     /** @brief 获取独占所有权
      */
     void lock() {
-        lab::todo();
+        while (true) {
+            if (!locked_.load(std::memory_order_acquire)) {
+                bool expected = false;
+                if (locked_.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+                    return;
+                }
+            } else {
+                // 自旋等待，避免忙等
+                std::this_thread::yield();
+            }
+        }
     }
     /** @brief 由当前持有者释放独占所有权
      */
     void unlock() {
-        lab::todo();
+        locked_.store(false, std::memory_order_release);
     }
 
    private:
-    // TODO: 添加状态，说明每个共享字段的所有权。
+    std::atomic<bool> locked_{false};  ///< 锁状态，true 表示已被持有
 };
 }  // namespace daily

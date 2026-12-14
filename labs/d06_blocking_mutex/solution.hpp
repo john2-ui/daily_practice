@@ -3,6 +3,8 @@
  * @brief D06 条件变量互斥锁与等待协议：手写实现区。
  */
 #pragma once
+#include <atomic>
+#include <mutex>
 #include "lab_headers.hpp"
 
 namespace daily {
@@ -12,15 +14,22 @@ class Lock {
     /** @brief 获取独占所有权
      */
     void lock() {
-        lab::todo();
+        std::unique_lock<std::mutex> lock(mutex_);
+        cv_.wait(lock, [this] { return !held_; });
+        held_ = true;
     }
     /** @brief 由当前持有者释放独占所有权
      */
     void unlock() {
-        lab::todo();
+        std::unique_lock<std::mutex> lk(mutex_);
+        held_ = false;
+        lk.unlock();
+        cv_.notify_one();
     }
 
    private:
-    // TODO: 添加状态，说明每个共享字段的所有权。
+    std::condition_variable cv_;
+    std::mutex mutex_;
+    bool held_{false};
 };
 }  // namespace daily
